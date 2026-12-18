@@ -1,38 +1,52 @@
-# Motores Gráficos — Alvar Dalda (R2)
+# Motores Gráficos — Alvar Dalda (R3)
 
-He hecho este proyecto en UE5.8 (Blueprints + C++). En este archivo resumo las decisiones que he tomado y por qué, contrastándolas con el temario y el enunciado R2. El vídeo de demostración que pide el enunciado está aquí: [https://youtu.be/jTIpeNR9q0o](https://youtu.be/jTIpeNR9q0o).
+He hecho este proyecto en UE5.8 (Blueprints + C++), partiendo de lo ya jugable de R2. Aquí resumo cómo he montado el nivel y la ambientación, contrastándolo con el temario (T7) y el enunciado R3. El vídeo de demostración que pide el enunciado está aquí: [Youtube](https://youtu.be/v1wGoN5ZCwA).
 
----
-
-## Posicionamiento de la cámara
-
-Como el juego es un shooter en tercera persona, he decidido añadir una **cruzeta** en el centro de la pantalla: me parece la forma más clara de saber hacia dónde estoy apuntando.
-
-Con la cámara del temario (T3-P2) el Spring Arm suele ir solo hacia atrás. En esa configuración el personaje queda delante y **tapa** el centro de la mira. Por eso he desplazado la cámara un poco a la derecha (`SocketOffset` en el Spring Arm): el cuerpo queda a un lado, la cruzeta sigue en el centro y puedo ver lo que apunto. El ratón sigue rotando el *Controller* y el brazo hereda esa rotación (`bUsePawnControlRotation`), sin que la cámara rote por su cuenta.
-
-También he activado la colisión del brazo (`bDoCollisionTest`, canal `Camera`): si hay muro o suelo entre el personaje y la cámara, el brazo se acorta y no atraviesa la geometría. El mesh del portal solo bloquea ese canal; así, al salir, si el disco se interpone, la cámara se acerca en lugar de dejarme la pantalla negra.
+El README de la R2 sigue estando en el repo pero en otro fichero: [README_R2.md](README_R2.md).
 
 ---
 
-## Disparo: Line Trace
+## Dos mapas
 
-En R1 el temario pedía un proyectil con esfera y físicas que no implementé en su momento. En R2 he pasado directamente al **Line Trace** del tema 5, saltandome esa implementación ya que me ha parecido innecesario mantener las dos cosas a la vez. El rayo ya resuelve el impacto; un proyectil encima solo duplicaría lógica y feedback.
+Hay dos mapas diferenciados:
 
-El disparo funciona así: Line Trace → hit → daño o efecto en el punto de impacto, acompañado del montaje de animación de fuego. Para depurar uso la tecla [ **T ]** (rayos y logs); por defecto va desactivada.
+- **`Lvl_R3_Blocking`** — layout en geometría BSP (el mockup inicial): [`Content/MyGame/Maps/Lvl_R3_Blocking.umap`](Content/MyGame/Maps/Lvl_R3_Blocking.umap).
+- **`Lvl_R3_Play`** — el mismo recorrido ya decorado, con gameplay y ambientación: [`Content/MyGame/Maps/Lvl_R3_Play.umap`](Content/MyGame/Maps/Lvl_R3_Play.umap).
 
-### Origen del rayo
-
-Al tener la cámara desplazada respecto al pecho, si disparara en paralelo desde el personaje hacia “donde mira” la cámara, en muros cercanos el impacto **no coincidiría** con la cruzeta. Por eso he optado por un solo rayo sobre el **eje de la cruzeta** (forward de la cámara): el origen es la intersección de ese eje con el plano paralelo a la pantalla que pasa por el pecho. Lo resumo en este esquema:
-
-![Origen del Line Trace (vista cenital)](angulos.png)
-
-En verde, el hitscan alineado con la mira; el disparo “en diagonal” desde el hombro lo he descartado.
+En ambos he puesto el **BP del player** y un **teletransportador** al final que te lleva otra vez al principio del nivel. Desde la zona de spawn no se puede llegar a ese teleporter “hacia atrás”: solo tiene sentido al acabar el recorrido.
 
 ---
 
-## Enemigos-cubo y color por vida
+## Layout del nivel
 
-- Cubos 1×1×1 m, **100 HP**, **20** de daño por impacto → 5 disparos.
-- Color **verde → rojo** según la vida que les queda (MID / parámetro Color).
-- El spawner mantiene **3**; al morir uno aparece otro en otro sitio.
-- El daño lo aplico con `ApplyPointDamage` / `TakeDamage` tras el hit del Line Trace.
+El mapa está pensado como un recorrido corto con ritmo claro:
+
+1. **Zona de spawn** — empiezas aquí, sin combate todavía.
+2. **Primera zona de combate** — encuentro con el enemigo-cubo de la R2, con obstáculos para cubrirte / pelear entre columnas.
+3. **Pasillo de respiro** — un tramo más calmado entre encuentros.
+4. **Segunda zona de combate** — otro spawner / enemigo de la R2, con su zona de parkour.
+5. **Final** — cierre del nivel y teleporter de vuelta al inicio.
+
+La idea es que no sea todo pelea seguida: hay un momento para respirar entre las dos arenas.
+
+---
+
+## Decoración (Infinity Pack)
+
+Para el mapa jugable he usado sobre todo los recursos del **Infinity Blade Grasslands** (el pack del curso): suelos, ruinas, arcos, etc. No he buscado un nivel hiperrealista; he priorizado que se lea bien el espacio y que se note el paso del blocking al mapa “vestido”.
+
+Como detalle de ambiente he metido la **hoguera** del ejemplo de Juan (partículas + sonido con attenuation + luz puntual): se oye al acercarte y aporta un poco de calor visual en la escena.
+
+---
+
+## Ambientación: día/noche y lluvia
+
+La ambientación la controlo con un actor en C++ (`AtmosphereController` / `BP_Atmosphere`) colocado en `Lvl_R3_Play`.
+
+### Ciclo día/noche
+
+La **Directional Light** da una vuelta completa (órbita de 360°) a lo largo de un día de juego configurable. Según la elevación del sol interpolo intensidad y color de la luz, la niebla (`Exponential Height Fog`) y el `Sky Light`, para que la transición se note sin saltos bruscos. Por la noche subo un poco el fill del cielo para que siga siendo jugable.
+
+### Lluvia
+
+La lluvia es un sistema **Niagara** (`NG_Rain`, a partir de la plantilla Fountain con los ajustes del Tema7-Parte4: caja grande encima del jugador, muchas partículas y velocidad hacia abajo). El controlador la activa de forma **aleatoria** (tramos secos y tramos de lluvia). Mientras llueve, el Niagara sigue al player y subo la densidad de la niebla para que el ambiente se note más cerrado.
